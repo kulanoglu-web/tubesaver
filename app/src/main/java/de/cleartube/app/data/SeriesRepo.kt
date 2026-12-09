@@ -1,6 +1,8 @@
 package de.cleartube.app.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.Page
@@ -121,10 +123,10 @@ object SeriesRepo {
      * Aktuelle Diziler: sucht bei den großen Sendern nach neuen ganzen Folgen, behält nur verifizierte
      * Kanäle und junge Uploads und fasst die Folgen pro Serie zusammen.
      */
-    suspend fun currentDizis(): List<DiziTip> = kotlinx.coroutines.coroutineScope {
+    suspend fun currentDizis(): List<DiziTip> = coroutineScope {
         val queries = BROADCASTERS.take(7).map { "$it dizi yeni bölüm" } + "dizi yeni bölüm tek parça full"
         val all = queries.map { q ->
-            kotlinx.coroutines.async { runCatching { searchVideos(q) }.getOrDefault(emptyList()) }
+            async { runCatching { searchVideos(q) }.getOrDefault(emptyList()) }
         }.let { jobs -> jobs.map { it.await() } }.flatten()
         all.filter { it.verified && it.ep.isFull() && !it.ep.olderThanDays(14) }
             .groupBy { seriesName(it.ep.title).lowercase() }
