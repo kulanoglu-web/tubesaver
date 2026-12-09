@@ -24,6 +24,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Subtitles as SubtitlesIcon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import de.cleartube.app.data.Cue
+import de.cleartube.app.data.SubTrack
+import de.cleartube.app.data.Subtitles
+import de.cleartube.app.data.YouTubeRepo
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -79,12 +90,23 @@ class PlayerActivity : ComponentActivity() {
     private var dragging by mutableStateOf(false)
     private var dragFrac by mutableFloatStateOf(0f)
     private var title = ""
+    private var videoUrl = ""
+
+    // Untertitel
+    private var cues by mutableStateOf<List<Cue>>(emptyList())
+    private var activeSpec by mutableStateOf<String?>(null)
+    private var subMenu by mutableStateOf(false)
+    private var onlineTracks by mutableStateOf<List<SubTrack>?>(null)
+    private var subStatus by mutableStateOf("")
+    private var savedSubs by mutableStateOf<List<String>>(emptyList())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         uri = Uri.parse(intent.getStringExtra(EXTRA_URI) ?: return finish())
         jobId = intent.getLongExtra(EXTRA_JOB, 0L)
         title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        videoUrl = intent.getStringExtra(EXTRA_VURL).orEmpty()
+        refreshSubs(autoActivate = true)
         engineName = intent.getStringExtra(EXTRA_ENGINE) ?: Store.player
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -151,7 +173,20 @@ class PlayerActivity : ComponentActivity() {
                         overlayShown = false
                     }
                     val visible = overlayShown || !isPlaying || dragging
+                    // Untertitel: immer sichtbar, über der Leiste
+                    Subtitles.at(cues, pos)?.let { line ->
+                        Text(
+                            line, color = Color.White,
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .padding(start = 24.dp, end = 24.dp, bottom = if (visible) 140.dp else 36.dp)
+                                .background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                     if (visible) Overlay()
+                    if (subMenu) SubtitleDialog()
                     swipeMs?.let { d ->
                         val e = engine
                         val target = ((e?.position ?: 0L) + d).coerceAtLeast(0)
@@ -219,6 +254,101 @@ class PlayerActivity : ComponentActivity() {
         startEngine(other, engine?.position ?: Store.position(jobId))
     }
 
+    private fun refreshSubs(autoActivate: Boolean = false) {
+        savedSubs = if (jobId != 0L) Subtitles.saved(this, jobId) else emptyList()
+        if (autoActivate && activeSpec == null && savedSubs.isNotEmpty()) activate(savedSubs.first())
+    }
+
+    private fun activate(spec: String?) {
+        if (spec == null) { activeSpec = null; cues = emptyList(); return }
+        val f = Subtitles.file(this, jobId, spec)
+        val parsed = runCatching { Subtitles.parse(f.readText()) }.getOrDefault(emptyList())
+        cues = parsed
+        activeSpec = if (parsed.isEmpty()) null else spec
+        if (parsed.isEmpty()) Toast.makeText(this, "Untertitel leer oder nicht lesbar", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openSubMenu() {
+        refreshSubs()
+        subStatus = ""
+        subMenu = true
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun SubtitleDialog() {
+        val scope = rememberCoroutineScope()
+        fun close() { subMenu = false; onlineTracks = null }
+        AlertDialog(
+            onDismissRequest = { close() },
+            title = { Text("Untertitel") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = { activate(null); close() }, modifier = Modifier.fillMaxWidth()) {
+                        Text((if (activeSpec == null) "● " else "") + "Aus", modifier = Modifier.fillMaxWidth())
+                    }
+                    savedSubs.forEach { spec ->
+                        TextButton(onClick = { activate(spec); close() }, modifier = Modifier.fillMaxWidth()) {
+                            Text((if (activeSpec == spec) "● " else "") + Subtitles.label(spec), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    val tracks = onlineTracks
+                    if (tracks == null) {
+                        TextButton(
+                            enabled = videoUrl.isNotEmpty() && jobId != 0L,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                subStatus = "Suche bei YouTube…"
+                                scope.launch {
+                                    try {
+                                        val t = YouTubeRepo.subtitleTracks(videoUrl)
+                                        onlineTracks = t
+                                        subStatus = if (t.isEmpty()) "Für dieses Video gibt es keine Untertitel." else ""
+                                    } catch (e: Throwable) {
+                                        subStatus = "Suche fehlgeschlagen: ${e.message ?: "Fehler"}"
+                                    }
+                                }
+                            }
+                        ) { Text("Untertitel online suchen…", modifier = Modifier.fillMaxWidth()) }
+                    } else if (tracks.isNotEmpty()) {
+                        val specs = tracks.map { it.key } +
+                            (Subtitles.best(tracks)?.let { b ->
+                                Subtitles.TRANSLATE.filter { it.first != b.key.removeSuffix(".auto") }.map { b.key + ">" + it.first }
+                            } ?: emptyList())
+                        specs.filter { it !in savedSubs }.forEach { spec ->
+                            TextButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    subStatus = "Lade ${Subtitles.label(spec)}…"
+                                    scope.launch {
+                                        try {
+                                            Subtitles.fetchAndSave(this@PlayerActivity, jobId, tracks, spec)
+                                            refreshSubs()
+                                            activate(spec)
+                                            close()
+                                        } catch (e: Throwable) {
+                                            subStatus = "Nicht möglich: ${e.message ?: "Fehler"}"
+                                        }
+                                    }
+                                }
+                            ) { Text("+ " + Subtitles.label(spec), modifier = Modifier.fillMaxWidth()) }
+                        }
+                    }
+                    if (subStatus.isNotEmpty()) {
+                        Text(subStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    if (videoUrl.isEmpty()) {
+                        Text(
+                            "Für diese Datei ist keine YouTube-Adresse gespeichert, Online-Suche nicht möglich.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { close() }) { Text("Schließen") } }
+        )
+    }
+
     private fun showOverlay() {
         overlayUntil = System.currentTimeMillis() + 4000
         overlayShown = true
@@ -262,7 +392,10 @@ class PlayerActivity : ComponentActivity() {
                 IconButton(onClick = { saveProgress(true); finish() }) {
                     Icon(Icons.Default.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(start = 4.dp))
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.padding(start = 4.dp).weight(1f))
+                IconButton(onClick = { openSubMenu() }) {
+                    Icon(Icons.Default.SubtitlesIcon, "Untertitel", tint = if (activeSpec != null) Color(0xFFFFD54F) else Color.White, modifier = Modifier.size(30.dp))
+                }
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xCC000000)).padding(horizontal = 16.dp, vertical = 10.dp),
@@ -336,7 +469,13 @@ class PlayerActivity : ComponentActivity() {
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekBy(step); return true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { seekBy(-step); return true }
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showOverlay(); return true }
+            KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_YELLOW -> { openSubMenu(); return true }
+            // Hoch: Leiste zeigen; ist sie schon sichtbar, öffnet Hoch das Untertitel-Menü
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (event.repeatCount == 0) { if (overlayShown) openSubMenu() else showOverlay() }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { showOverlay(); return true }
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -364,15 +503,17 @@ class PlayerActivity : ComponentActivity() {
         private const val EXTRA_JOB = "job"
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_ENGINE = "engine"
+        private const val EXTRA_VURL = "vurl"
 
         /** engine: "vlc", "exo" oder null für die Einstellung */
-        fun start(ctx: Context, uri: Uri, jobId: Long, title: String, engine: String? = null) {
+        fun start(ctx: Context, uri: Uri, jobId: Long, title: String, engine: String? = null, videoUrl: String = "") {
             ctx.startActivity(
                 Intent(ctx, PlayerActivity::class.java)
                     .putExtra(EXTRA_URI, uri.toString())
                     .putExtra(EXTRA_JOB, jobId)
                     .putExtra(EXTRA_TITLE, title)
                     .putExtra(EXTRA_ENGINE, engine)
+                    .putExtra(EXTRA_VURL, videoUrl)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         }

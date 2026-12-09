@@ -197,6 +197,7 @@ object Store {
                     put("mime", j.openMime ?: JSONObject.NULL)
                     put("fin", j.finishedAt)
                     put("fsize", j.fileSize)
+                    put("subs", j.subs)
                 }
             )
         }
@@ -232,7 +233,8 @@ object Store {
                 resultUri = o.str("uri")?.let(Uri::parse),
                 openMime = o.str("mime"),
                 finishedAt = o.optLong("fin"),
-                fileSize = o.optLong("fsize")
+                fileSize = o.optLong("fsize"),
+                subs = o.optString("subs")
             )
         }
     }.getOrDefault(emptyList())

@@ -105,6 +105,38 @@ object SeriesRepo {
     }
 
     /** Videosuche: findet ganze Folgen direkt und über sie die Kanäle der Serien. */
+    /** Vorschlag für eine aktuelle Serie (neueste ganze Folge von einem verifizierten Kanal). */
+    class DiziTip(val name: String, val thumbnail: String?, val channel: String, val newest: Episode)
+
+    /** "Kızılcık Şerbeti 85. Bölüm Full" -> "Kızılcık Şerbeti" */
+    fun seriesName(title: String): String {
+        val t = title
+            .replace(Regex("""(?i)\s*[-–|:]?\s*\d+\s*\.?\s*(bölüm|bolum|episode|folge|bölümü).*$"""), "")
+            .replace(Regex("""(?i)\s*[-–|:]?\s*(yeni bölüm|son bölüm|tek parça|full|fragman).*$"""), "")
+            .trim(' ', '-', '–', '|', ':')
+        return t.ifBlank { title }
+    }
+
+    /**
+     * Aktuelle Diziler: sucht bei den großen Sendern nach neuen ganzen Folgen, behält nur verifizierte
+     * Kanäle und junge Uploads und fasst die Folgen pro Serie zusammen.
+     */
+    suspend fun currentDizis(): List<DiziTip> = kotlinx.coroutines.coroutineScope {
+        val queries = BROADCASTERS.take(7).map { "$it dizi yeni bölüm" } + "dizi yeni bölüm tek parça full"
+        val all = queries.map { q ->
+            kotlinx.coroutines.async { runCatching { searchVideos(q) }.getOrDefault(emptyList()) }
+        }.let { jobs -> jobs.map { it.await() } }.flatten()
+        all.filter { it.verified && it.ep.isFull() && !it.ep.olderThanDays(14) }
+            .groupBy { seriesName(it.ep.title).lowercase() }
+            .values
+            .map { group ->
+                val newest = group.maxByOrNull { it.ep.uploadedAt } ?: group.first()
+                DiziTip(seriesName(newest.ep.title), newest.ep.thumbnail, newest.channelName, newest.ep)
+            }
+            .sortedByDescending { it.newest.uploadedAt }
+            .take(12)
+    }
+
     class VideoHit(val ep: Episode, val channelName: String, val channelUrl: String?, val verified: Boolean)
 
     suspend fun searchVideos(query: String): List<VideoHit> = withContext(Dispatchers.IO) {

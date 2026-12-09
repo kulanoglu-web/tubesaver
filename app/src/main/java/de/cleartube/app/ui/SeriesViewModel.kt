@@ -64,6 +64,27 @@ class SeriesViewModel(app: Application) : AndroidViewModel(app) {
     private var nextPage: Page? = null
     val hasMore get() = nextPage != null
 
+    var tips by mutableStateOf<List<SeriesRepo.DiziTip>>(emptyList())
+    var tipsLoading by mutableStateOf(false)
+    private var tipsAt = 0L
+
+    /** Aktuelle Dizi-Vorschläge laden (höchstens einmal pro Stunde, außer force). */
+    fun loadTips(force: Boolean = false) {
+        if (tipsLoading) return
+        if (!force && tips.isNotEmpty() && System.currentTimeMillis() - tipsAt < 3_600_000L) return
+        tipsLoading = true
+        viewModelScope.launch {
+            try {
+                tips = SeriesRepo.currentDizis()
+                tipsAt = System.currentTimeMillis()
+            } catch (e: Throwable) {
+                if (e is CancellationException) throw e
+            } finally {
+                tipsLoading = false
+            }
+        }
+    }
+
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     var message by mutableStateOf<String?>(null)

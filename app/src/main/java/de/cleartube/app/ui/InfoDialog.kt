@@ -20,6 +20,8 @@ object AppInfo {
             "Verbindungen und, soweit möglich, von mehreren YouTube-Servern gleichzeitig."
 
     val CHANGES = listOf(
+        "Untertitel: beim Download wählbar (inkl. automatische Übersetzung nach Deutsch/Englisch/Türkisch), im Player per CC-Taste ein- und ausblenden oder online suchen",
+        "Serien: Vorschläge „Aktuelle Diziler“ von verifizierten Sender-Kanälen",
         "Dunkelmodus: Suchvorschläge und andere Texte waren schwarz auf dunkel, jetzt hell lesbar",
         "Player: Zurück-Taste oben links (schließt den Player)",
         "Download-Karte zeigt Verbindungen, Server und Geschwindigkeit (MB/s) live",

@@ -194,10 +194,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Store.cleanupMb = v
     }
 
-    fun download(option: Option, seriesId: String = "") {
+    fun download(option: Option, seriesId: String = "", subs: String = "") {
         val d = details ?: return
         val tree = treeUri ?: return
-        DownloadHub.enqueue(d.title, d.thumbnail, option, tree, d.url, seriesId, d.uploader)
+        DownloadHub.enqueue(d.title, d.thumbnail, option, tree, d.url, seriesId, d.uploader, subs)
         val ctx = getApplication<Application>()
         ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
         closeDetails()

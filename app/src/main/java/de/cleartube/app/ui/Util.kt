@@ -233,7 +233,7 @@ fun openFile(ctx: Context, j: DownloadJob, engine: String? = null) {
     }
     val choice = engine ?: de.cleartube.app.data.Store.player
     if (choice == "vlc" || choice == "exo") {
-        de.cleartube.app.player.PlayerActivity.start(ctx, uri, j.id, j.title, choice)
+        de.cleartube.app.player.PlayerActivity.start(ctx, uri, j.id, j.title, choice, j.videoUrl)
         return
     }
     val intent = Intent(Intent.ACTION_VIEW)

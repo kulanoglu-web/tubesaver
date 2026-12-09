@@ -269,7 +269,7 @@ fun AppRoot(vm: MainViewModel) {
     }
 
     vm.details?.let { d ->
-        DetailsSheet(vm, d, onDownload = { opt, keep ->
+        DetailsSheet(vm, d, onDownload = { opt, keep, subs ->
             val hit = vm.seriesContext
             var sid = ""
             if (hit != null) {
@@ -280,7 +280,7 @@ fun AppRoot(vm: MainViewModel) {
                     sid = hit.url
                 }
             }
-            vm.download(opt, sid)
+            vm.download(opt, sid, subs)
             tab = TAB_DOWNLOADS
         })
     }
@@ -479,7 +479,9 @@ fun VideoCard(item: VideoItem, onOpen: () -> Unit, onAudio: () -> Unit) {
 // --------------------------------------------- Qualität + Speicherort wählen
 
 @Composable
-fun DetailsSheet(vm: MainViewModel, d: VideoDetails, onDownload: (Option, Boolean) -> Unit) {
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+fun DetailsSheet(vm: MainViewModel, d: VideoDetails, onDownload: (Option, Boolean, String) -> Unit) {
+    var subSel by remember { mutableStateOf(setOf<String>()) }
     val ctxHit = vm.seriesContext
     var keep by remember { mutableStateOf(ctxHit?.verified == true) }
     var tab by remember { mutableIntStateOf(if (vm.startAudio) 1 else 0) }
@@ -580,6 +582,52 @@ fun DetailsSheet(vm: MainViewModel, d: VideoDetails, onDownload: (Option, Boolea
                 }
             }
 
+            if (d.subtitles.isNotEmpty()) {
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("3 · Untertitel (optional)", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Werden mitgespeichert und im Player einblendbar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.padding(top = 6.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    d.subtitles.forEach { t ->
+                        androidx.compose.material3.FilterChip(
+                            selected = t.key in subSel,
+                            onClick = { subSel = if (t.key in subSel) subSel - t.key else subSel + t.key },
+                            label = { Text(t.name) }
+                        )
+                    }
+                }
+                val src = de.cleartube.app.data.Subtitles.best(d.subtitles)
+                if (src != null) {
+                    Text(
+                        "Übersetzung (automatisch von YouTube):",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        de.cleartube.app.data.Subtitles.TRANSLATE
+                            .filter { it.first != src.key.removeSuffix(".auto") }
+                            .forEach { (tag, name) ->
+                                val spec = src.key + ">" + tag
+                                androidx.compose.material3.FilterChip(
+                                    selected = spec in subSel,
+                                    onClick = { subSel = if (spec in subSel) subSel - spec else subSel + spec },
+                                    label = { Text("→ $name") }
+                                )
+                            }
+                    }
+                }
+            }
+
             if (ctxHit != null) {
                 Row(
                     Modifier.fillMaxWidth().clickable { keep = !keep }.padding(top = 6.dp),
@@ -613,7 +661,7 @@ fun DetailsSheet(vm: MainViewModel, d: VideoDetails, onDownload: (Option, Boolea
                 )
                 Spacer(Modifier.padding(top = 6.dp))
                 Button(
-                    onClick = { chosen?.let { onDownload(it, keep) } },
+                    onClick = { chosen?.let { onDownload(it, keep, subSel.joinToString(",")) } },
                     enabled = chosen != null && vm.treeUri != null,
                     modifier = Modifier.fillMaxWidth()
                 ) {

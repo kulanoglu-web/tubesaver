@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -190,7 +191,7 @@ private fun OfficialBadge(official: Boolean) {
 @Composable
 private fun HomeView(vm: SeriesViewModel) {
     val jobs by DownloadHub.jobs.collectAsState()
-    LaunchedEffect(Unit) { vm.refreshMine() }
+    LaunchedEffect(Unit) { vm.refreshMine(); vm.loadTips() }
     Column(Modifier.fillMaxSize()) {
         TopRow("Serien")
         LazyColumn(
@@ -210,6 +211,46 @@ private fun HomeView(vm: SeriesViewModel) {
                         else Icon(Icons.Default.Refresh, null)
                         Spacer(Modifier.width(6.dp))
                         Text("Neue Folgen suchen")
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(top = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Aktuelle Diziler", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f)
+                        )
+                        if (vm.tipsLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else TextButton(onClick = { vm.loadTips(force = true) }) { Text("Aktualisieren") }
+                    }
+                    val shown = vm.tips.filter { t -> vm.mine.none { it.name.contains(t.name, ignoreCase = true) } }
+                    if (shown.isEmpty() && !vm.tipsLoading) {
+                        Text(
+                            "Zurzeit keine Vorschläge gefunden.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(shown, key = { it.name }) { t ->
+                            Card(
+                                onClick = { vm.search(t.name) },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                modifier = Modifier.width(190.dp)
+                            ) {
+                                Thumb(t.thumbnail, Modifier.fillMaxWidth())
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(t.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        t.channel + (t.newest.uploadedText?.let { " · $it" } ?: ""),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -108,6 +108,8 @@ class DownloadService : Service() {
                 timing += (if (timing.isEmpty()) "" else " · ") + "Speichern ${(System.currentTimeMillis() - t0) / 1000} s"
                 u
             }
+            val subNote = fetchSubs(job)
+            if (subNote.isNotEmpty()) timing += (if (timing.isEmpty()) "" else " · ") + subNote
             DownloadHub.update(job.id) {
                 it.copy(
                     state = JobState.DONE,
@@ -337,6 +339,25 @@ class DownloadService : Service() {
     /** Zeigt in der Liste an, über wie viele YouTube-Server gerade parallel geladen wird. */
     private fun info(job: DownloadJob): (String) -> Unit = { text ->
         DownloadHub.update(job.id) { it.copy(message = text) }
+    }
+
+    /** Lädt die gewählten Untertitel; Fehler hier lassen den Download nie scheitern. */
+    private suspend fun fetchSubs(job: DownloadJob): String {
+        val specs = job.subs.split(',').filter { it.isNotBlank() }
+        if (specs.isEmpty() || job.videoUrl.isEmpty()) return ""
+        return try {
+            val tracks = de.cleartube.app.data.YouTubeRepo.subtitleTracks(job.videoUrl)
+            var ok = 0
+            for (spec in specs) {
+                runCatching { de.cleartube.app.data.Subtitles.fetchAndSave(applicationContext, job.id, tracks, spec) }
+                    .onSuccess { ok++ }
+            }
+            if (ok == specs.size) "Untertitel $ok" else "Untertitel $ok von ${specs.size}"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            "Untertitel nicht abrufbar"
+        }
     }
 
     /** Zeigt Verbindungen/Server und die aktuelle Geschwindigkeit (MB/s) auf der Karte an. */

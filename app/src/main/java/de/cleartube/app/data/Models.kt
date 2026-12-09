@@ -36,7 +36,9 @@ data class VideoDetails(
     val title: String,
     val uploader: String,
     val thumbnail: String?,
-    val options: List<Option>
+    val options: List<Option>,
+    /** Bei YouTube vorhandene Untertitelspuren (leer, wenn keine) */
+    val subtitles: List<SubTrack> = emptyList()
 )
 
 enum class JobState { QUEUED, RUNNING, MUXING, DONE, FAILED, CANCELLED }
@@ -61,7 +63,9 @@ data class DownloadJob(
     val openMime: String? = null,
     /** Zeitpunkt des Abschlusses und tatsächliche Dateigröße, für den Aufräum-Vorschlag */
     val finishedAt: Long = 0L,
-    val fileSize: Long = 0L
+    val fileSize: Long = 0L,
+    /** Gewünschte Untertitel, durch Komma getrennt (siehe Subtitles: "en" oder "en>de") */
+    val subs: String = ""
 )
 
 /** Abonnierte Serie = offizielle Playlist eines verifizierten Senderkanals. */
